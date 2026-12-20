@@ -78,6 +78,8 @@ export function playVoice(clipId: string, fallbackText?: string) {
   });
 }
 
+export type InstrumentType = 'marimba' | 'piano' | 'bell' | 'flute';
+
 // Warm marimba/xylophone-style tone (soft attack + harmonic decay, gentle for toddlers' ears)
 export function playMarimbaNote(freq: number, duration = 0.28, volume = 0.24, delay = 0) {
   const ctx = getCtx();
@@ -113,6 +115,126 @@ export function playMarimbaNote(freq: number, duration = 0.28, volume = 0.24, de
   osc2.start(now);
   osc1.stop(now + duration + 0.02);
   osc2.stop(now + duration + 0.02);
+}
+
+// Multi-instrument note synthesizer for the Music module
+export function playInstrumentNote(
+  freq: number,
+  instrument: InstrumentType = 'marimba',
+  duration = 0.45,
+  volume = 0.28,
+  delay = 0,
+) {
+  if (instrument === 'marimba') {
+    playMarimbaNote(freq, duration, volume, delay);
+    return;
+  }
+
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime + delay;
+
+  if (instrument === 'piano') {
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const osc3 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const g2 = ctx.createGain();
+    const g3 = ctx.createGain();
+
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, now);
+    osc3.type = 'sine';
+    osc3.frequency.setValueAtTime(freq * 3, now);
+
+    g2.gain.setValueAtTime(0.28, now);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + duration * 0.7);
+    g3.gain.setValueAtTime(0.1, now);
+    g3.gain.exponentialRampToValueAtTime(0.001, now + duration * 0.4);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(volume * 0.45, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration * 1.25);
+
+    osc1.connect(gain);
+    osc2.connect(g2);
+    g2.connect(gain);
+    osc3.connect(g3);
+    g3.connect(gain);
+    gain.connect(ctx.destination);
+
+    const stopAt = now + duration * 1.28;
+    osc1.start(now);
+    osc2.start(now);
+    osc3.start(now);
+    osc1.stop(stopAt);
+    osc2.stop(stopAt);
+    osc3.stop(stopAt);
+    return;
+  }
+
+  if (instrument === 'bell') {
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const g2 = ctx.createGain();
+
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2.756, now); // Glockenspiel chime overtone
+
+    g2.gain.setValueAtTime(0.22, now);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + duration * 0.9);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(volume * 0.95, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration * 1.5);
+
+    osc1.connect(gain);
+    osc2.connect(g2);
+    g2.connect(gain);
+    gain.connect(ctx.destination);
+
+    const stopAt = now + duration * 1.55;
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(stopAt);
+    osc2.stop(stopAt);
+    return;
+  }
+
+  // 'flute' — gentle, warm recorder/flute tone with subtle vibrato
+  const osc = ctx.createOscillator();
+  const lfo = ctx.createOscillator();
+  const lfoGain = ctx.createGain();
+  const gain = ctx.createGain();
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+
+  lfo.type = 'sine';
+  lfo.frequency.setValueAtTime(5.5, now);
+  lfoGain.gain.setValueAtTime(3.5, now);
+  lfo.connect(lfoGain);
+  lfoGain.connect(osc.frequency);
+
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(volume * 0.85, now + 0.06);
+  gain.gain.setValueAtTime(volume * 0.8, now + duration * 0.7);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration * 1.15);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  const stopAt = now + duration * 1.18;
+  osc.start(now);
+  lfo.start(now);
+  osc.stop(stopAt);
+  lfo.stop(stopAt);
 }
 
 export function playPop() {

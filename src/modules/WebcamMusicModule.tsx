@@ -1,28 +1,75 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Camera, CameraOff, Music, Volume2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, CameraOff, Music, Play, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import { useWebcamMotion } from '../hooks/useWebcamMotion';
-import { playClick, playMarimbaNote, playVoice } from '../utils/audio';
-import { smallSparkle } from '../utils/celebrate';
+import {
+  InstrumentType,
+  playApplause,
+  playClick,
+  playInstrumentNote,
+  playVoice,
+} from '../utils/audio';
+import { burstCelebration, smallSparkle } from '../utils/celebrate';
 
 type MusicMode = 'xylophone' | 'tepuk';
 
 interface Pad {
   id: string;
   label: string;
+  angka: string;
   emoji: string;
   freq: number;
-  x: number; // normalized center x
-  color: string;
+  x: number; // normalized center x for webcam motion box
   bgClass: string;
 }
 
-// Pentatonic C-major scale (every combination sounds harmonious & joyful for toddlers!)
+// Complete C-major diatonic octave (DO - RE - MI - FA - SOL - LA - SI - DO')
 const PADS: Pad[] = [
-  { id: 'do', label: 'DO', emoji: '🔴', freq: 523.25, x: 0.14, color: '#ef4444', bgClass: 'from-rose-400 to-red-500' },
-  { id: 're', label: 'RE', emoji: '🟠', freq: 587.33, x: 0.32, color: '#f97316', bgClass: 'from-amber-400 to-orange-500' },
-  { id: 'mi', label: 'MI', emoji: '🟡', freq: 659.25, x: 0.50, color: '#eab308', bgClass: 'from-yellow-300 to-amber-400' },
-  { id: 'sol', label: 'SOL', emoji: '🟢', freq: 783.99, x: 0.68, color: '#10b981', bgClass: 'from-emerald-400 to-teal-500' },
-  { id: 'la', label: 'LA', emoji: '🔵', freq: 880.0, x: 0.86, color: '#38bdf8', bgClass: 'from-sky-400 to-blue-500' },
+  { id: 'do', label: 'DO', angka: '1', emoji: '🔴', freq: 523.25, x: 0.08, bgClass: 'from-rose-400 to-red-500' },
+  { id: 're', label: 'RE', angka: '2', emoji: '🟠', freq: 587.33, x: 0.20, bgClass: 'from-orange-400 to-amber-500' },
+  { id: 'mi', label: 'MI', angka: '3', emoji: '🟡', freq: 659.25, x: 0.32, bgClass: 'from-yellow-400 to-amber-400' },
+  { id: 'fa', label: 'FA', angka: '4', emoji: '🟢', freq: 698.46, x: 0.44, bgClass: 'from-lime-400 to-green-500' },
+  { id: 'sol', label: 'SOL', angka: '5', emoji: '🩵', freq: 783.99, x: 0.56, bgClass: 'from-emerald-400 to-teal-500' },
+  { id: 'la', label: 'LA', angka: '6', emoji: '🔵', freq: 880.0, x: 0.68, bgClass: 'from-sky-400 to-blue-500' },
+  { id: 'si', label: 'SI', angka: '7', emoji: '🟣', freq: 987.77, x: 0.80, bgClass: 'from-indigo-400 to-violet-500' },
+  { id: 'do2', label: "DO'", angka: '1̇', emoji: '🩷', freq: 1046.5, x: 0.92, bgClass: 'from-fuchsia-400 to-pink-500' },
+];
+
+const PAD_BY_ID: Record<string, Pad> = Object.fromEntries(PADS.map((p) => [p.id, p]));
+
+const INSTRUMENTS: { id: InstrumentType; label: string }[] = [
+  { id: 'marimba', label: '🪵 Marimba' },
+  { id: 'piano', label: '🎹 Piano' },
+  { id: 'bell', label: '🔔 Lonceng' },
+  { id: 'flute', label: '🪈 Seruling' },
+];
+
+interface SongGuide {
+  id: string;
+  title: string;
+  notes: string[];
+}
+
+const SONGS: SongGuide[] = [
+  {
+    id: 'twinkle',
+    title: '⭐ Bintang Kecil',
+    notes: ['do', 'do', 'sol', 'sol', 'la', 'la', 'sol', 'fa', 'fa', 'mi', 'mi', 're', 're', 'do'],
+  },
+  {
+    id: 'balonku',
+    title: '🎈 Balonku',
+    notes: ['mi', 'fa', 'sol', 'do2', 'sol', 'mi', 'sol', 're', 'mi', 'fa', 're', 'sol', 'fa', 'mi'],
+  },
+  {
+    id: 'pelangi',
+    title: '🌈 Pelangi',
+    notes: ['mi', 'mi', 'mi', 'do', 'sol', 'mi', 'fa', 'fa', 'fa', 're', 'la', 'fa', 'sol', 'sol', 'fa', 'mi', 're', 'do'],
+  },
+  {
+    id: 'tangga',
+    title: '🎵 Tangga Nada',
+    notes: ['do', 're', 'mi', 'fa', 'sol', 'la', 'si', 'do2', 'si', 'la', 'sol', 'fa', 'mi', 're', 'do'],
+  },
 ];
 
 const TEPUK_LIST = [
@@ -56,16 +103,51 @@ const TEPUK_LIST = [
 
 export const WebcamMusicModule: React.FC = () => {
   const [mode, setMode] = useState<MusicMode>('xylophone');
+  const [instrument, setInstrument] = useState<InstrumentType>('marimba');
   const [activePads, setActivePads] = useState<Record<string, boolean>>({});
   const [noteCount, setNoteCount] = useState(0);
+  const [selectedSong, setSelectedSong] = useState<SongGuide | null>(null);
+  const [songStep, setSongStep] = useState(0);
+  const [songFinished, setSongFinished] = useState(false);
+  const [isDemoPlaying, setIsDemoPlaying] = useState(false);
+
   const [selectedTepuk, setSelectedTepuk] = useState(TEPUK_LIST[0]);
   const [clapEnergy, setClapEnergy] = useState(0);
 
   const lastHitRef = useRef<Record<string, number>>({});
-  const modeRef = useRef<MusicMode>('xylophone');
+  const padTimersRef = useRef<Record<string, number>>({});
+  const demoTimersRef = useRef<number[]>([]);
+
+  const modeRef = useRef<MusicMode>(mode);
   modeRef.current = mode;
+  const instrumentRef = useRef<InstrumentType>(instrument);
+  instrumentRef.current = instrument;
+  const selectedSongRef = useRef<SongGuide | null>(selectedSong);
+  selectedSongRef.current = selectedSong;
+  const songStepRef = useRef<number>(songStep);
+  songStepRef.current = songStep;
+  const isDemoRef = useRef<boolean>(isDemoPlaying);
+  isDemoRef.current = isDemoPlaying;
+
+  const stopDemo = useCallback(() => {
+    for (const t of demoTimersRef.current) {
+      window.clearTimeout(t);
+    }
+    demoTimersRef.current = [];
+    setIsDemoPlaying(false);
+  }, []);
 
   useEffect(() => {
+    return () => {
+      stopDemo();
+      for (const t of Object.values(padTimersRef.current)) {
+        window.clearTimeout(t);
+      }
+    };
+  }, [stopDemo]);
+
+  useEffect(() => {
+    stopDemo();
     if (mode === 'xylophone') {
       playVoice('music_free');
     } else {
@@ -74,31 +156,100 @@ export const WebcamMusicModule: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
+  const lightPad = useCallback((padId: string, durationMs = 260) => {
+    setActivePads((prev) => ({ ...prev, [padId]: true }));
+    if (padTimersRef.current[padId]) {
+      window.clearTimeout(padTimersRef.current[padId]);
+    }
+    padTimersRef.current[padId] = window.setTimeout(() => {
+      setActivePads((prev) => {
+        if (!prev[padId]) return prev;
+        const copy = { ...prev };
+        delete copy[padId];
+        return copy;
+      });
+    }, durationMs);
+  }, []);
+
+  const triggerPad = useCallback(
+    (pad: Pad, fromUser = true) => {
+      playInstrumentNote(pad.freq, instrumentRef.current, 0.5, 0.28);
+      lightPad(pad.id);
+
+      if (!fromUser) return;
+
+      setNoteCount((c) => c + 1);
+
+      const song = selectedSongRef.current;
+      if (song && !isDemoRef.current) {
+        const expectedId = song.notes[songStepRef.current];
+        if (pad.id === expectedId) {
+          smallSparkle(pad.x, 0.35);
+          const nextStep = songStepRef.current + 1;
+          if (nextStep >= song.notes.length) {
+            setSongStep(song.notes.length);
+            setSongFinished(true);
+            burstCelebration(0.5, 0.45);
+            playApplause();
+            window.setTimeout(() => {
+              setSongFinished(false);
+              setSongStep(0);
+            }, 2600);
+          } else {
+            setSongStep(nextStep);
+          }
+        }
+      }
+    },
+    [lightPad],
+  );
+
+  // Keyboard shortcuts 1-8 for quick play on laptop/keyboard
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (modeRef.current !== 'xylophone' || e.repeat) return;
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < PADS.length) {
+        triggerPad(PADS[idx], true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [triggerPad]);
+
+  const playSongDemo = (song: SongGuide) => {
+    stopDemo();
+    setIsDemoPlaying(true);
+    setSongFinished(false);
+    setSongStep(0);
+
+    song.notes.forEach((padId, idx) => {
+      const timer = window.setTimeout(() => {
+        const pad = PAD_BY_ID[padId];
+        if (pad) {
+          triggerPad(pad, false);
+        }
+        if (idx === song.notes.length - 1) {
+          const endTimer = window.setTimeout(() => {
+            setIsDemoPlaying(false);
+          }, 420);
+          demoTimersRef.current.push(endTimer);
+        }
+      }, idx * 380);
+      demoTimersRef.current.push(timer);
+    });
+  };
+
   const { videoRef, cameraStatus } = useWebcamMotion((snap) => {
     const now = Date.now();
     if (modeRef.current === 'xylophone') {
-      const nextActive: Record<string, boolean> = {};
-      let changed = false;
-
       for (const pad of PADS) {
-        const motion = snap.getBoxMotion(pad.x, 0.3, 0.085);
+        const motion = snap.getBoxMotion(pad.x, 0.32, 0.055);
         const last = lastHitRef.current[pad.id] || 0;
-        if (motion > 0.18 && now - last > 320) {
+        if (motion > 0.18 && now - last > 300) {
           lastHitRef.current[pad.id] = now;
-          playMarimbaNote(pad.freq, 0.45, 0.28);
-          setNoteCount((c) => c + 1);
-          nextActive[pad.id] = true;
-          changed = true;
-        } else if (now - last < 220) {
-          nextActive[pad.id] = true;
+          triggerPad(pad, true);
         }
-      }
-
-      if (changed) {
-        setActivePads(nextActive);
-        setTimeout(() => {
-          setActivePads({});
-        }, 240);
       }
     } else {
       const pct = Math.min(100, Math.round(snap.global * 420));
@@ -109,6 +260,9 @@ export const WebcamMusicModule: React.FC = () => {
       }
     }
   });
+
+  const targetPadId =
+    selectedSong && !isDemoPlaying && !songFinished ? selectedSong.notes[songStep] : null;
 
   return (
     <div className="flex flex-col h-full w-full px-6 pb-5 pt-1 gap-3">
@@ -128,17 +282,17 @@ export const WebcamMusicModule: React.FC = () => {
           {cameraStatus === 'active' ? (
             <>
               <Camera className="w-4 h-4 text-emerald-600" />
-              <span>Kamera Aktif — Angkat Tangan untuk Bermain Musik!</span>
+              <span>Kamera Aktif — Lambaikan Tangan atau Sentuh Nada!</span>
             </>
           ) : (
             <>
               <CameraOff className="w-4 h-4 text-amber-600" />
-              <span>Kamera Belum Aktif</span>
+              <span>Sentuh Warna Nada untuk Bermain Musik!</span>
             </>
           )}
         </div>
 
-        {/* Mode 1: 5 Floating Rainbow Air-Xylophone Pads */}
+        {/* Mode 1: Full 8-Note Rainbow Air-Xylophone */}
         {mode === 'xylophone' && (
           <>
             <div className="absolute top-4 right-4 z-20 bg-indigo-500 border-4 border-white text-white font-display font-bold text-2xl px-5 py-1.5 rounded-full shadow-lg flex items-center gap-2">
@@ -146,27 +300,108 @@ export const WebcamMusicModule: React.FC = () => {
               <span>{noteCount}</span>
             </div>
 
-            <div className="absolute inset-x-6 top-16 z-10 grid grid-cols-5 gap-5">
+            {/* Guided Song Progress Bar */}
+            {selectedSong && (
+              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-white/95 border-3 border-amber-400 rounded-2xl px-5 py-2 shadow-xl flex items-center gap-3 max-w-[92%]">
+                <span className="font-display font-bold text-lg text-amber-800 whitespace-nowrap">
+                  {selectedSong.title}
+                </span>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {selectedSong.notes.map((nId, idx) => {
+                    const p = PAD_BY_ID[nId];
+                    const done = idx < songStep;
+                    const current = idx === songStep && !songFinished;
+                    return (
+                      <span
+                        key={`${nId}-${idx}`}
+                        className={`px-2 py-0.5 rounded-lg font-display font-bold text-sm transition-all ${
+                          done
+                            ? 'bg-emerald-500 text-white'
+                            : current
+                              ? 'bg-amber-400 text-white scale-115 ring-2 ring-amber-600'
+                              : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {p?.label}
+                      </span>
+                    );
+                  })}
+                </div>
+                <button
+                  onClick={() => playSongDemo(selectedSong)}
+                  disabled={isDemoPlaying}
+                  className="px-3 py-1 bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white rounded-xl font-bold text-sm flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Play className="w-4 h-4" />
+                  <span>Dengar</span>
+                </button>
+                <button
+                  onClick={() => {
+                    stopDemo();
+                    setSongStep(0);
+                    setSongFinished(false);
+                  }}
+                  className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl cursor-pointer"
+                  aria-label="Ulangi Lagu"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* 8 Rainbow Note Pads (DO - RE - MI - FA - SOL - LA - SI - DO') */}
+            <div
+              className={`absolute inset-x-4 z-10 grid grid-cols-8 gap-2.5 md:gap-3.5 transition-all ${
+                selectedSong ? 'top-34' : 'top-18'
+              }`}
+            >
               {PADS.map((pad) => {
                 const isLit = Boolean(activePads[pad.id]);
+                const isTarget = targetPadId === pad.id;
                 return (
-                  <div
+                  <button
                     key={pad.id}
-                    className={`rounded-[2rem] border-6 border-white bg-gradient-to-b ${pad.bgClass} py-7 px-3 flex flex-col items-center justify-center text-white shadow-2xl transition-transform duration-150 ${
-                      isLit ? 'scale-115 ring-8 ring-yellow-200 brightness-110' : 'opacity-85'
+                    type="button"
+                    onPointerDown={() => triggerPad(pad, true)}
+                    className={`relative rounded-[1.7rem] border-5 border-white bg-gradient-to-b ${pad.bgClass} py-6 px-2 flex flex-col items-center justify-center text-white shadow-2xl transition-transform duration-150 select-none cursor-pointer active:scale-110 ${
+                      isLit
+                        ? 'scale-112 ring-8 ring-yellow-200 brightness-115'
+                        : isTarget
+                          ? 'scale-106 ring-6 ring-amber-300 opacity-100 animate-bounce'
+                          : 'opacity-88 hover:opacity-100'
                     }`}
                   >
-                    <span className="text-5xl mb-1">{isLit ? '🎵' : pad.emoji}</span>
-                    <span className="font-display font-bold text-3xl drop-shadow">
+                    {isTarget && (
+                      <span className="absolute -top-9 text-3xl drop-shadow-lg pointer-events-none">
+                        👇
+                      </span>
+                    )}
+                    <span className="text-3xl md:text-4xl mb-1">{isLit ? '🎵' : pad.emoji}</span>
+                    <span className="font-display font-bold text-2xl md:text-3xl drop-shadow leading-none">
                       {pad.label}
                     </span>
-                  </div>
+                    <span className="mt-1 px-2 py-0.5 rounded-full bg-black/20 font-bold text-xs md:text-sm">
+                      {pad.angka}
+                    </span>
+                  </button>
                 );
               })}
             </div>
 
-            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 bg-white/95 border-3 border-indigo-300 text-indigo-900 font-display font-bold text-2xl px-7 py-2 rounded-full shadow-lg pointer-events-none">
-              🎶 Lambaikan tangan di bawah warna untuk membunyikan musik!
+            {/* Song Finished Celebration Banner */}
+            {songFinished && (
+              <div className="absolute inset-x-0 bottom-20 z-30 flex justify-center pointer-events-none">
+                <div className="bg-emerald-500 border-4 border-white text-white font-display font-bold text-3xl px-8 py-3 rounded-full shadow-2xl flex items-center gap-3 animate-pop">
+                  <Sparkles className="w-8 h-8 text-yellow-200" />
+                  <span>Hore! Lagunya Selesai! Hebat Sekali! 🎉</span>
+                </div>
+              </div>
+            )}
+
+            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 bg-white/95 border-3 border-indigo-300 text-indigo-900 font-display font-bold text-xl md:text-2xl px-7 py-2 rounded-full shadow-lg pointer-events-none text-center">
+              {selectedSong
+                ? `⭐ Ikuti tanda 👇 untuk memainkan ${selectedSong.title}!`
+                : '🎶 Lambaikan tangan atau sentuh warna DO – DO\' untuk bermain musik!'}
             </div>
           </>
         )}
@@ -221,7 +456,7 @@ export const WebcamMusicModule: React.FC = () => {
               playClick();
               setMode('xylophone');
             }}
-            className={`px-5 py-2 rounded-xl font-display font-bold text-base cursor-pointer border-2 ${
+            className={`px-4 py-2 rounded-xl font-display font-bold text-sm md:text-base cursor-pointer border-2 ${
               mode === 'xylophone'
                 ? 'bg-indigo-500 text-white border-indigo-700'
                 : 'bg-slate-50 text-slate-700 border-slate-200'
@@ -234,7 +469,7 @@ export const WebcamMusicModule: React.FC = () => {
               playClick();
               setMode('tepuk');
             }}
-            className={`px-5 py-2 rounded-xl font-display font-bold text-base cursor-pointer border-2 ${
+            className={`px-4 py-2 rounded-xl font-display font-bold text-sm md:text-base cursor-pointer border-2 ${
               mode === 'tepuk'
                 ? 'bg-emerald-500 text-white border-emerald-700'
                 : 'bg-slate-50 text-slate-700 border-slate-200'
@@ -243,6 +478,69 @@ export const WebcamMusicModule: React.FC = () => {
             👏 Tepuk Islami
           </button>
         </div>
+
+        {mode === 'xylophone' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Instrument Switcher */}
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              {INSTRUMENTS.map((inst) => (
+                <button
+                  key={inst.id}
+                  onClick={() => {
+                    setInstrument(inst.id);
+                    playInstrumentNote(523.25, inst.id, 0.35, 0.24);
+                  }}
+                  className={`px-3 py-1 rounded-lg font-bold text-xs md:text-sm cursor-pointer transition ${
+                    instrument === inst.id
+                      ? 'bg-indigo-500 text-white shadow'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  {inst.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Song Play-Along Selector */}
+            <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 p-1 rounded-xl">
+              <button
+                onClick={() => {
+                  playClick();
+                  stopDemo();
+                  setSelectedSong(null);
+                  setSongStep(0);
+                  setSongFinished(false);
+                }}
+                className={`px-3 py-1 rounded-lg font-bold text-xs md:text-sm cursor-pointer transition ${
+                  selectedSong === null
+                    ? 'bg-amber-400 text-white shadow'
+                    : 'text-amber-900 hover:bg-white'
+                }`}
+              >
+                🎵 Bebas
+              </button>
+              {SONGS.map((song) => (
+                <button
+                  key={song.id}
+                  onClick={() => {
+                    playClick();
+                    stopDemo();
+                    setSelectedSong(song);
+                    setSongStep(0);
+                    setSongFinished(false);
+                  }}
+                  className={`px-3 py-1 rounded-lg font-bold text-xs md:text-sm cursor-pointer transition ${
+                    selectedSong?.id === song.id
+                      ? 'bg-amber-400 text-white shadow'
+                      : 'text-amber-900 hover:bg-white'
+                  }`}
+                >
+                  {song.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {mode === 'tepuk' && (
           <div className="flex gap-2 flex-wrap">
