@@ -151,7 +151,7 @@ export const MotionWebcamModule: React.FC<MotionWebcamModuleProps> = ({
         b.y -= b.vy;
         let popped = false;
 
-        if (snap.getBoxMotion(b.x, b.y, b.radius) > 0.2) {
+        if (snap.getBoxMotion(b.x, b.y, b.radius * 1.2) > 0.08) {
           popped = true;
           playPop();
           scoreRef.current += 1;

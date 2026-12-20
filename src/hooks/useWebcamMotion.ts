@@ -8,17 +8,17 @@ export interface MotionSnapshot {
   hotspots: { x: number; y: number }[];
 }
 
-const MOTION_W = 160;
-const MOTION_H = 90;
+const MOTION_W = 240;
+const MOTION_H = 135;
 
 /**
  * Lightweight, 100% local in-browser optical motion detector.
- * Designed for 75" Android TV browsers with 15-25 toddlers in front of the webcam.
+ * Tuned for 75" Android TV browsers with playgroup toddlers at ~2m distance.
  * Zero external ML downloads, zero video recording/uploading.
  */
 export function useWebcamMotion(
   onFrame: (snapshot: MotionSnapshot) => void,
-  pixelThreshold = 70
+  pixelThreshold = 42
 ) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -134,12 +134,13 @@ export function useWebcamMotion(
           const getBoxMotion = (nx: number, ny: number, nr: number) => {
             const cx = Math.floor(nx * MOTION_W);
             const cy = Math.floor(ny * MOTION_H);
-            const rx = Math.max(4, Math.floor(nr * MOTION_W));
-            const ry = Math.max(4, Math.floor(nr * MOTION_W));
+            const rx = Math.max(6, Math.floor(nr * MOTION_W));
+            const ry = Math.max(6, Math.floor(nr * MOTION_W));
             let changed = 0;
             let sampled = 0;
-            for (let py = Math.max(0, cy - ry); py < Math.min(MOTION_H, cy + ry); py += 2) {
-              for (let px = Math.max(0, cx - rx); px < Math.min(MOTION_W, cx + rx); px += 2) {
+            // Sample every pixel inside the target box so small hands at ~2m aren't skipped
+            for (let py = Math.max(0, cy - ry); py < Math.min(MOTION_H, cy + ry); py += 1) {
+              for (let px = Math.max(0, cx - rx); px < Math.min(MOTION_W, cx + rx); px += 1) {
                 const idx = (py * MOTION_W + px) * 4;
                 const diff =
                   Math.abs(curr[idx] - prev[idx]) +

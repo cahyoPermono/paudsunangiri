@@ -167,7 +167,7 @@ export const WebcamNatureModule: React.FC = () => {
       let remove = false;
 
       if (sc === 'rain') {
-        if (e.y > 0.15 && e.y < 0.95 && snap.getBoxMotion(e.x, e.y, 0.04) > 0.18) {
+        if (e.y > 0.15 && e.y < 0.95 && snap.getBoxMotion(e.x, e.y, 0.055) > 0.08) {
           // Bounce raindrop playfully off moving hand/head!
           e.vy = -0.008;
           e.vx = (Math.random() - 0.5) * 0.012;
@@ -180,7 +180,7 @@ export const WebcamNatureModule: React.FC = () => {
         }
         if (e.y > 1.08) remove = true;
       } else if (sc === 'butterfly') {
-        if (snap.getBoxMotion(e.x, e.y, 0.07) > 0.18) {
+        if (snap.getBoxMotion(e.x, e.y, 0.085) > 0.08) {
           // Flutter upward joyfully when kids wave near it
           e.vx = (Math.random() - 0.5) * 0.016;
           e.vy = -0.008 - Math.random() * 0.006;
@@ -200,7 +200,7 @@ export const WebcamNatureModule: React.FC = () => {
         e.alpha -= 0.014;
         if (e.alpha <= 0) remove = true;
       } else if (sc === 'bubbles') {
-        if (e.y > 0.1 && e.y < 0.95 && snap.getBoxMotion(e.x, e.y, 0.055) > 0.18) {
+        if (e.y > 0.1 && e.y < 0.95 && snap.getBoxMotion(e.x, e.y, 0.07) > 0.08) {
           playPop();
           remove = true;
         }

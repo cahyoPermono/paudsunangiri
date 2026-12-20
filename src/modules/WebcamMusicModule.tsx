@@ -244,9 +244,10 @@ export const WebcamMusicModule: React.FC = () => {
     const now = Date.now();
     if (modeRef.current === 'xylophone') {
       for (const pad of PADS) {
-        const motion = snap.getBoxMotion(pad.x, 0.32, 0.055);
+        // Larger vertical/horizontal capture zone & lower threshold for small hands at ~2m
+        const motion = snap.getBoxMotion(pad.x, 0.34, 0.068);
         const last = lastHitRef.current[pad.id] || 0;
-        if (motion > 0.18 && now - last > 300) {
+        if (motion > 0.075 && now - last > 280) {
           lastHitRef.current[pad.id] = now;
           triggerPad(pad, true);
         }
